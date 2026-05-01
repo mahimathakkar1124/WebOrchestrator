@@ -1,0 +1,692 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WebOrchestrator</title>
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify/dist/purify.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #f0f2f5;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+    }
+
+    header {
+      background: #1a1a2e;
+      color: #fff;
+      padding: 16px 24px;
+      font-size: 1.1rem;
+      font-weight: 600;
+      letter-spacing: 0.5px;
+    }
+
+    #chat-window {
+      flex: 1;
+      overflow-y: auto;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .message {
+      max-width: 70%;
+      padding: 12px 16px;
+      border-radius: 16px;
+      line-height: 1.5;
+      font-size: 0.95rem;
+      word-break: break-word;
+    }
+
+    .message.user {
+      align-self: flex-end;
+      background: #1a73e8;
+      color: #fff;
+      border-bottom-right-radius: 4px;
+    }
+
+    .message.bot {
+      align-self: flex-start;
+      background: #fff;
+      color: #333;
+      border-bottom-left-radius: 4px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+    }
+
+    .message.error {
+      align-self: flex-start;
+      background: #fdecea;
+      color: #c62828;
+      border-bottom-left-radius: 4px;
+    }
+
+    .message.loading {
+      align-self: flex-start;
+      background: #fff;
+      color: #999;
+      border-bottom-left-radius: 4px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+      font-style: italic;
+    }
+
+    #input-bar {
+      display: flex;
+      gap: 10px;
+      padding: 16px 24px;
+      background: #fff;
+      border-top: 1px solid #e0e0e0;
+    }
+
+    #message-input {
+      flex: 1;
+      padding: 12px 16px;
+      border: 1px solid #ccc;
+      border-radius: 24px;
+      font-size: 0.95rem;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+
+    #message-input:focus { border-color: #1a73e8; }
+
+    #send-btn {
+      padding: 12px 24px;
+      background: #1a73e8;
+      color: #fff;
+      border: none;
+      border-radius: 24px;
+      font-size: 0.95rem;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+
+    #send-btn:hover { background: #1558b0; }
+    #send-btn:disabled { background: #aaa; cursor: not-allowed; }
+
+    /* Markdown rendering inside bot bubbles */
+    .message.bot h1, .message.bot h2, .message.bot h3 {
+      margin: 10px 0 4px;
+      font-weight: 600;
+    }
+    .message.bot h1 { font-size: 1.1rem; }
+    .message.bot h2 { font-size: 1rem; }
+    .message.bot h3 { font-size: 0.95rem; }
+    .message.bot p { margin: 6px 0; }
+    .message.bot ul, .message.bot ol {
+      margin: 6px 0 6px 20px;
+    }
+    .message.bot li { margin: 3px 0; }
+    .message.bot a {
+      color: #1a73e8;
+      text-decoration: underline;
+    }
+    .message.bot code {
+      background: #f1f3f4;
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-size: 0.88rem;
+      font-family: "SFMono-Regular", Consolas, monospace;
+    }
+    .message.bot pre {
+      background: #f1f3f4;
+      padding: 10px 14px;
+      border-radius: 8px;
+      overflow-x: auto;
+      margin: 8px 0;
+    }
+    .message.bot pre code {
+      background: none;
+      padding: 0;
+    }
+    .message.bot strong { font-weight: 600; }
+    .message.bot blockquote {
+      border-left: 3px solid #ccc;
+      padding-left: 10px;
+      color: #555;
+      margin: 6px 0;
+    }
+
+    /* Tables */
+    .message.bot table {
+      border-collapse: collapse;
+      width: 100%;
+      margin: 10px 0;
+      font-size: 0.88rem;
+      overflow-x: auto;
+      display: block;
+    }
+    .message.bot th, .message.bot td {
+      border: 1px solid #ddd;
+      padding: 6px 12px;
+      text-align: left;
+      white-space: nowrap;
+    }
+    .message.bot th {
+      background: #f1f3f4;
+      font-weight: 600;
+    }
+    .message.bot tr:nth-child(even) td { background: #fafafa; }
+
+    /* In-text citation refs like [1] */
+    .citation-ref {
+      color: #1a73e8;
+      font-size: 0.78rem;
+      font-weight: 600;
+      vertical-align: super;
+      text-decoration: none;
+      margin: 0 1px;
+    }
+    .citation-ref:hover { text-decoration: underline; }
+
+    .search-badges {
+      align-self: flex-start;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 0 4px;
+    }
+    .search-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      background: #e8f0fe;
+      color: #1a73e8;
+      border: 1px solid #c5d8fb;
+      border-radius: 12px;
+      padding: 3px 10px;
+      font-size: 0.8rem;
+    }
+    .search-badge::before {
+      content: "🔍";
+      font-size: 0.75rem;
+    }
+
+    /* Command info bubble */
+    .message.cmd {
+      align-self: flex-start;
+      background: #fffbea;
+      color: #555;
+      border: 1px solid #f0d080;
+      border-bottom-left-radius: 4px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.07);
+      font-size: 0.9rem;
+    }
+    .message.cmd strong { font-weight: 600; color: #333; }
+    .message.cmd code {
+      background: #f5f0d8;
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-size: 0.85rem;
+      font-family: "SFMono-Regular", Consolas, monospace;
+    }
+
+    /* Autocomplete dropdown */
+    #autocomplete {
+      position: fixed;
+      bottom: 72px;
+      left: 24px;
+      right: 24px;
+      background: #fff;
+      border: 1px solid #ddd;
+      border-radius: 10px;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.12);
+      display: none;
+      z-index: 100;
+      max-height: 220px;
+      overflow-y: auto;
+    }
+    #autocomplete.visible { display: block; }
+    .ac-item {
+      padding: 9px 16px;
+      cursor: pointer;
+      font-size: 0.92rem;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      border-bottom: 1px solid #f0f0f0;
+    }
+    .ac-item:last-child { border-bottom: none; }
+    .ac-item:hover, .ac-item.active { background: #e8f0fe; }
+    .ac-item .ac-name { font-weight: 600; color: #1a73e8; font-family: monospace; }
+    .ac-item .ac-desc { color: #888; font-size: 0.82rem; }
+  </style>
+</head>
+<body>
+  <header>WebOrchestrator Chat</header>
+  <div id="chat-window"></div>
+  <div id="autocomplete"></div>
+  <div id="input-bar">
+    <input
+      id="message-input"
+      type="text"
+      placeholder="Type a message or /command..."
+      autocomplete="off"
+    />
+    <button id="send-btn">Send</button>
+  </div>
+
+  <script>
+    const chatWindow = document.getElementById('chat-window');
+    const input = document.getElementById('message-input');
+    const sendBtn = document.getElementById('send-btn');
+    const autocompleteEl = document.getElementById('autocomplete');
+
+    // Session ID: persist within tab session, reset on tab close
+    let sessionId = sessionStorage.getItem('session_id');
+    if (!sessionId) {
+      sessionId = crypto.randomUUID();
+      sessionStorage.setItem('session_id', sessionId);
+    }
+
+    // -----------------------------------------------------------------------
+    // Slash command infrastructure
+    // -----------------------------------------------------------------------
+
+    const SLASH_COMMANDS = [
+      { cmd: '/model',   arg: '<name>', desc: 'Switch the LLM model mid-session' },
+      { cmd: '/tools',   arg: '',       desc: 'List active tools' },
+      { cmd: '/clear',   arg: '',       desc: 'Reset conversation and session' },
+      { cmd: '/system',  arg: '<text>', desc: 'Append custom behavior to system prompt' },
+      { cmd: '/history', arg: '',       desc: 'Export conversation as Markdown' },
+    ];
+
+    let availableModels = [];
+    let acActiveIndex = -1;
+
+    async function loadModels() {
+      try {
+        const res = await fetch('/models');
+        const data = await res.json();
+        availableModels = data.models || [];
+      } catch (_) {}
+    }
+    loadModels();
+
+    function getAcItems(value) {
+      if (!value.startsWith('/')) return [];
+      // Suggest slash commands when typing just "/"
+      if (!value.includes(' ')) {
+        return SLASH_COMMANDS
+          .filter(c => c.cmd.startsWith(value))
+          .map(c => ({ label: c.cmd + (c.arg ? ' ' + c.arg : ''), desc: c.desc, insert: c.cmd + ' ' }));
+      }
+      // Autocomplete model names after "/model "
+      if (value.startsWith('/model ')) {
+        const partial = value.slice('/model '.length).toLowerCase();
+        return availableModels
+          .filter(m => m.toLowerCase().startsWith(partial))
+          .map(m => ({ label: m, desc: '', insert: '/model ' + m }));
+      }
+      return [];
+    }
+
+    function renderAutocomplete(items) {
+      acActiveIndex = -1;
+      if (!items.length) { hideAutocomplete(); return; }
+      autocompleteEl.innerHTML = '';
+      items.forEach((item, i) => {
+        const div = document.createElement('div');
+        div.className = 'ac-item';
+        div.dataset.index = i;
+        div.innerHTML = `<span class="ac-name">${item.label}</span>${item.desc ? `<span class="ac-desc">${item.desc}</span>` : ''}`;
+        div.addEventListener('mousedown', (e) => {
+          e.preventDefault();
+          input.value = item.insert;
+          hideAutocomplete();
+          input.focus();
+        });
+        autocompleteEl.appendChild(div);
+      });
+      autocompleteEl.classList.add('visible');
+    }
+
+    function hideAutocomplete() {
+      autocompleteEl.classList.remove('visible');
+      acActiveIndex = -1;
+    }
+
+    function moveActive(dir) {
+      const items = autocompleteEl.querySelectorAll('.ac-item');
+      if (!items.length) return false;
+      items.forEach(el => el.classList.remove('active'));
+      acActiveIndex = (acActiveIndex + dir + items.length) % items.length;
+      items[acActiveIndex].classList.add('active');
+      return true;
+    }
+
+    input.addEventListener('input', () => {
+      const val = input.value;
+      renderAutocomplete(getAcItems(val));
+    });
+
+    // -----------------------------------------------------------------------
+    // Command execution
+    // -----------------------------------------------------------------------
+
+    function appendCmd(html) {
+      const div = document.createElement('div');
+      div.className = 'message cmd';
+      div.innerHTML = DOMPurify.sanitize(html);
+      chatWindow.appendChild(div);
+      chatWindow.scrollTop = chatWindow.scrollHeight;
+    }
+
+    async function execCommand(text) {
+      const trimmed = text.trim();
+
+      if (trimmed === '/tools') {
+        try {
+          const res = await fetch('/tools');
+          const data = await res.json();
+          const lines = data.tools.map(t => `<strong>${t.name}</strong> — ${t.description}`).join('<br>');
+          appendCmd(`<strong>Active tools:</strong><br>${lines}`);
+        } catch (e) { appendCmd(`Error fetching tools: ${e.message}`); }
+        return true;
+      }
+
+      if (trimmed === '/clear') {
+        try {
+          await fetch('/chat/clear', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ session_id: sessionId }),
+          });
+        } catch (_) {}
+        sessionId = crypto.randomUUID();
+        sessionStorage.setItem('session_id', sessionId);
+        chatWindow.innerHTML = '';
+        appendCmd('Conversation cleared. New session started.');
+        return true;
+      }
+
+      if (trimmed === '/history') {
+        try {
+          const res = await fetch(`/chat/history?session_id=${encodeURIComponent(sessionId)}`);
+          const data = await res.json();
+          if (!data.messages || !data.messages.length) {
+            appendCmd('No conversation history yet.');
+            return true;
+          }
+          const md = data.messages.map(m =>
+            `**${m.role === 'user' ? 'You' : 'Assistant'}:** ${m.content}`
+          ).join('\n\n');
+          const date = new Date().toISOString().slice(0, 10);
+          const blob = new Blob([md], { type: 'text/markdown' });
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download = `conversation-${date}.md`;
+          a.click();
+          appendCmd('Conversation exported as Markdown.');
+        } catch (e) { appendCmd(`Error exporting history: ${e.message}`); }
+        return true;
+      }
+
+      if (trimmed.startsWith('/model')) {
+        const modelName = trimmed.slice('/model'.length).trim();
+        if (!modelName) {
+          const list = availableModels.length
+            ? availableModels.map(m => `<code>${m}</code>`).join(' &nbsp; ')
+            : '(loading…)';
+          appendCmd(`<strong>Usage:</strong> <code>/model &lt;name&gt;</code><br>Available: ${list}`);
+          return true;
+        }
+        try {
+          const res = await fetch('/config/model', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ session_id: sessionId, model_name: modelName }),
+          });
+          const data = await res.json();
+          if (data.ok) {
+            appendCmd(`Model switched to <strong>${modelName}</strong>. Takes effect on your next message.`);
+          } else {
+            appendCmd(`<strong>Error:</strong> ${data.error}`);
+          }
+        } catch (e) { appendCmd(`Error: ${e.message}`); }
+        return true;
+      }
+
+      if (trimmed.startsWith('/system')) {
+        const prompt = trimmed.slice('/system'.length).trim();
+        if (!prompt) {
+          appendCmd('<strong>Usage:</strong> <code>/system &lt;text&gt;</code> — appends to system prompt.<br>Use <code>/system reset</code> to clear.');
+          return true;
+        }
+        try {
+          const res = await fetch('/config/system', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ session_id: sessionId, prompt: prompt === 'reset' ? '' : prompt }),
+          });
+          const data = await res.json();
+          if (data.action === 'reset') {
+            appendCmd('System context reset to default.');
+          } else {
+            appendCmd(`System context added: <em>${DOMPurify.sanitize(prompt)}</em>`);
+          }
+        } catch (e) { appendCmd(`Error: ${e.message}`); }
+        return true;
+      }
+
+      // Unknown slash command
+      if (trimmed.startsWith('/')) {
+        const cmds = SLASH_COMMANDS.map(c => `<code>${c.cmd}</code>`).join(' &nbsp; ');
+        appendCmd(`Unknown command. Available: ${cmds}`);
+        return true;
+      }
+
+      return false;
+    }
+
+    // Post-process a rendered bot message element:
+    //  1. External links → open in new tab
+    //  2. Source list items → add id="source-N" for anchor targets
+    //  3. Inline [N] citation refs → <a href="#source-N"> links
+    function processRenderedHTML(el) {
+      // 1. External links → new tab
+      el.querySelectorAll('a[href]').forEach(a => {
+        const href = a.getAttribute('href') || '';
+        if (!href.startsWith('#')) {
+          a.target = '_blank';
+          a.rel = 'noopener noreferrer';
+        }
+      });
+
+      // 2. Find the Sources heading and ID its list items
+      const sourceHeading = [...el.querySelectorAll('h1,h2,h3,h4')]
+        .find(h => h.textContent.trim().toLowerCase() === 'sources');
+      if (sourceHeading) {
+        let sib = sourceHeading.nextElementSibling;
+        while (sib && sib.tagName !== 'OL' && sib.tagName !== 'UL') sib = sib.nextElementSibling;
+        if (sib) sib.querySelectorAll('li').forEach((li, i) => { li.id = `source-${i + 1}`; });
+      }
+
+      // 3. Convert bare [N] text in paragraphs to citation anchor links
+      //    Skip: <a>, <code>, <pre>, headings, and source list items
+      function walkTextNodes(node) {
+        if (node.nodeType === Node.TEXT_NODE) {
+          if (!/\[\d+\]/.test(node.textContent)) return;
+          const span = document.createElement('span');
+          span.innerHTML = node.textContent.replace(
+            /\[(\d+)\]/g,
+            '<a href="#source-$1" class="citation-ref">[$1]</a>'
+          );
+          node.parentNode.replaceChild(span, node);
+        } else if (node.nodeType === Node.ELEMENT_NODE) {
+          const tag = node.tagName;
+          if (tag === 'A' || tag === 'CODE' || tag === 'PRE' ||
+              tag === 'H1' || tag === 'H2' || tag === 'H3' || tag === 'H4') return;
+          if (tag === 'LI' && node.id && node.id.startsWith('source-')) return;
+          [...node.childNodes].forEach(walkTextNodes);
+        }
+      }
+      walkTextNodes(el);
+    }
+
+    function applyBotContent(el, text) {
+      el.innerHTML = DOMPurify.sanitize(marked.parse(text));
+      processRenderedHTML(el);
+    }
+
+    function appendMessage(text, role) {
+      const div = document.createElement('div');
+      div.className = `message ${role}`;
+      if (role === 'bot') {
+        applyBotContent(div, text);
+      } else {
+        div.textContent = text;
+      }
+      chatWindow.appendChild(div);
+      chatWindow.scrollTop = chatWindow.scrollHeight;
+      return div;
+    }
+
+    function setMessageText(div, text) {
+      if (div.classList.contains('bot')) {
+        applyBotContent(div, text);
+      } else {
+        div.textContent = text;
+      }
+    }
+
+    async function sendMessage() {
+      const text = input.value.trim();
+      if (!text) return;
+
+      hideAutocomplete();
+      input.value = '';
+
+      // Handle slash commands without sending to chat
+      if (await execCommand(text)) return;
+
+      sendBtn.disabled = true;
+      input.disabled = true;
+
+      appendMessage(text, 'user');
+      const loadingEl = appendMessage('Thinking...', 'loading');
+
+      let badgeRow = null;
+      let botMsg = null;
+      let rawText = '';
+
+      try {
+        const res = await fetch('/chat/stream', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message: text, session_id: sessionId }),
+        });
+
+        if (!res.ok) {
+          const err = await res.text();
+          loadingEl.className = 'message error';
+          loadingEl.textContent = `Error ${res.status}: ${err}`;
+          return;
+        }
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+
+          buffer += decoder.decode(value, { stream: true });
+          const parts = buffer.split('\n\n');
+          buffer = parts.pop(); // keep any incomplete trailing chunk
+
+          for (const part of parts) {
+            if (!part.startsWith('data: ')) continue;
+            let event;
+            try { event = JSON.parse(part.slice(6)); } catch { continue; }
+
+            if (event.type === 'search_start') {
+              if (!badgeRow) {
+                badgeRow = document.createElement('div');
+                badgeRow.className = 'search-badges';
+              }
+              // Build the badge first, then insert the whole row before loadingEl
+              const badge = document.createElement('span');
+              badge.className = 'search-badge';
+              badge.textContent = event.query;
+              badgeRow.appendChild(badge);
+              if (!badgeRow.parentNode) {
+                chatWindow.insertBefore(badgeRow, loadingEl);
+              }
+              loadingEl.textContent = 'Searching...';
+              chatWindow.scrollTop = chatWindow.scrollHeight;
+
+            } else if (event.type === 'token') {
+              // First token: swap loading bubble for bot message
+              if (!botMsg) {
+                loadingEl.remove();
+                botMsg = document.createElement('div');
+                botMsg.className = 'message bot';
+                chatWindow.appendChild(botMsg);
+              }
+              rawText += event.text;
+              botMsg.textContent = rawText; // plain text during streaming
+              chatWindow.scrollTop = chatWindow.scrollHeight;
+
+            } else if (event.type === 'done') {
+              if (botMsg) {
+                // Upgrade streamed plain text to rendered markdown
+                setMessageText(botMsg, event.response);
+              } else {
+                // No tokens streamed (return_quote path)
+                loadingEl.remove();
+                const msg = document.createElement('div');
+                msg.className = 'message bot';
+                setMessageText(msg, event.response);
+                chatWindow.appendChild(msg);
+              }
+              chatWindow.scrollTop = chatWindow.scrollHeight;
+
+            } else if (event.type === 'error') {
+              const target = botMsg || loadingEl;
+              target.className = 'message error';
+              target.textContent = event.text;
+            }
+          }
+        }
+      } catch (e) {
+        const target = botMsg || loadingEl;
+        if (target.parentNode) {
+          target.className = 'message error';
+          target.textContent = `Network error: ${e.message}`;
+        }
+      } finally {
+        sendBtn.disabled = false;
+        input.disabled = false;
+        input.focus();
+      }
+    }
+
+    sendBtn.addEventListener('click', sendMessage);
+    input.addEventListener('keydown', (e) => {
+      if (autocompleteEl.classList.contains('visible')) {
+        if (e.key === 'ArrowDown') { e.preventDefault(); moveActive(1); return; }
+        if (e.key === 'ArrowUp')   { e.preventDefault(); moveActive(-1); return; }
+        if (e.key === 'Tab' || (e.key === 'Enter' && acActiveIndex >= 0)) {
+          e.preventDefault();
+          const active = autocompleteEl.querySelector('.ac-item.active');
+          if (active) active.dispatchEvent(new Event('mousedown'));
+          return;
+        }
+        if (e.key === 'Escape') { hideAutocomplete(); return; }
+      }
+      if (e.key === 'Enter' && !e.shiftKey) sendMessage();
+    });
+
+    document.addEventListener('click', (e) => {
+      if (!autocompleteEl.contains(e.target) && e.target !== input) hideAutocomplete();
+    });
+  </script>
+</body>
+</html>
